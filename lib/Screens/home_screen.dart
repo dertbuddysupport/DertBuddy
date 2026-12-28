@@ -522,17 +522,17 @@ class _HomeScreenState extends State<HomeScreen> {
                   children: [
                     ActionChip(
                       avatar: const Icon(Icons.favorite_border, size: 16),
-                      label: Text('Destek ${post.supportCount}'),
+                      label: Text('Yanındayım ${post.supportCount}'),
                       onPressed: () => _onSelectSupport(post),
                     ),
                     ActionChip(
                       avatar: const Icon(Icons.thumb_up_outlined, size: 16),
-                      label: Text('Saygı ${post.respectCount}'),
+                      label: Text('Saygı Duyuyorum ${post.respectCount}'),
                       onPressed: () => _onSelectRespect(post),
                     ),
                     ActionChip(
                       avatar: const Icon(Icons.sentiment_neutral, size: 16),
-                      label: Text('Anlıyorum ${post.neutralCount}'),
+                      label: Text('Ne Nalına Ne Mıhına ${post.neutralCount}'),
                       onPressed: () => _onSelectNeutral(post),
                     ),
                   ],
