@@ -9,7 +9,7 @@ Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await AppAvatarController.loadSavedAvatar();
   await UserSession.loadSession();
-  await AppThemeController.loadSavedTheme(); // <-- Bunu ekle
+  await AppThemeController.loadSavedTheme(userId: UserSession.userId.value);
   runApp(const DertBuddy());
 }
 

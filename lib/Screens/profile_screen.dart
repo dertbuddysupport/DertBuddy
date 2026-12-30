@@ -1,4 +1,8 @@
+import 'dart:convert';
+
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
 import 'package:dertbuddy/Screens/avatar_controller.dart';
 import 'package:dertbuddy/Screens/dert_coin.dart';
 import 'package:dertbuddy/Screens/law_page.dart' show LawPage;
@@ -43,6 +47,28 @@ class _ProfileScreenState extends State<ProfileScreen> {
       UserSession.avatarPath.value = existingSessionPath;
     }
     if (mounted) setState(() {});
+  }
+
+  Future<void> _persistAvatarToServer(String avatarValue) async {
+    final userId = UserSession.userId.value;
+    if (userId == null || avatarValue.trim().isEmpty) return;
+
+    try {
+      final uri = Uri.parse('http://localhost:5005/api/users/$userId/avatar');
+      final response = await http
+          .put(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({'avatarPath': avatarValue.trim()}),
+          )
+          .timeout(const Duration(seconds: 6));
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        debugPrint('AVATAR SYNC FAILED: ${response.statusCode}');
+      }
+    } catch (e) {
+      debugPrint('AVATAR SYNC ERROR: $e');
+    }
   }
 
   String? _currentAvatarIdOrPath() {
@@ -550,12 +576,14 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         final bool isSelected =
                             normalizedSessionPath == item.assetPath;
                         return GestureDetector(
-                          onTap: () {
+                          onTap: () async {
                             UserSession.updateProfile(
                               name: UserSession.userName.value,
                               selectedAvatarPath: item.assetPath,
                             );
-                            _showLargeAvatarPreview(
+                            await _persistAvatarToServer(item.assetPath);
+                            if (!mounted) return;
+                            await _showLargeAvatarPreview(
                               label: item.label,
                               assetPath: item.assetPath,
                             );
@@ -618,13 +646,15 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         final bool isSelected =
                             !hasCustomAsset && option.id == selected.id;
                         return GestureDetector(
-                          onTap: () {
+                          onTap: () async {
                             UserSession.updateProfile(
                               name: UserSession.userName.value,
                               selectedAvatarPath: option.id,
                             );
                             AppAvatarController.selectAvatar(option);
-                            _showLargeAvatarPreview(
+                            await _persistAvatarToServer(option.id);
+                            if (!mounted) return;
+                            await _showLargeAvatarPreview(
                               label: option.label,
                               avatarOption: option,
                             );
@@ -708,10 +738,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ),
           SwitchListTile(
             value: isDark,
-            onChanged: (val) => AppThemeController.toggleDarkMode(val),
-            secondary: Icon(
-              isDark ? Icons.dark_mode_rounded : Icons.light_mode_rounded,
-              color: const Color(0xFF7B82C4),
+            onChanged: (val) => AppThemeController.toggleDarkMode(
+              val,
+              userId: UserSession.userId.value,
             ),
             title: Text(
               'Karanlık Mod',
@@ -730,6 +759,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
           ListTile(
             onTap: () {
               final activeUserId = UserSession.userId.value;
+              debugPrint('Profile userId: $activeUserId');
               if (activeUserId == null) {
                 ScaffoldMessenger.of(context).showSnackBar(
                   const SnackBar(content: Text('Lütfen önce giriş yapın.')),
@@ -880,7 +910,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
                               primaryText: primaryText,
                               secondaryText: secondaryText,
                             ),
-                            const SizedBox(height: 24),
                           ],
                         ),
                       ),

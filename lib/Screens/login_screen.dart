@@ -1,7 +1,11 @@
+import 'dart:convert';
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' as http;
+
 import 'package:dertbuddy/Screens/home_screen.dart';
 import 'package:dertbuddy/Screens/law_page.dart';
 import 'package:dertbuddy/Screens/phone_auth_screen.dart';
+import 'package:dertbuddy/Screens/theme_controller.dart';
 import 'package:dertbuddy/Screens/user_session.dart';
 
 class LoginScreen extends StatefulWidget {
@@ -459,9 +463,20 @@ class _LoginScreenState extends State<LoginScreen> {
         selectedAvatarPath: _selectedAvatarPath,
       );
 
+      await _syncAuthAndTheme(
+        email: email,
+        authProvider: 'email',
+        displayName: name,
+        gender: _selectedGender,
+        avatarPath: _selectedAvatarPath,
+        birthDate: _birthDate,
+        isLegalApproved: _legalApproved,
+      );
+
       setState(() {
         _errorMessage = null;
       });
+      if (!mounted) return;
       Navigator.of(context).pushReplacement(
         MaterialPageRoute(
           builder: (_) => const HomeScreen(showTourOnStart: true),
@@ -489,7 +504,8 @@ class _LoginScreenState extends State<LoginScreen> {
       setState(() {
         _errorMessage = null;
       });
-
+      await _syncAuthAndTheme(email: email, authProvider: 'email');
+      if (!mounted) return;
       Navigator.of(
         context,
       ).pushReplacement(MaterialPageRoute(builder: (_) => const HomeScreen()));
@@ -498,6 +514,87 @@ class _LoginScreenState extends State<LoginScreen> {
         _errorMessage = 'E-posta adresi veya şifre hatalı.';
       });
     }
+  }
+
+  Future<int?> _syncAuthAndTheme({
+    required String email,
+    required String authProvider,
+    String? displayName,
+    String? gender,
+    String? avatarPath,
+    DateTime? birthDate,
+    bool isLegalApproved = false,
+  }) async {
+    try {
+      final uri = Uri.parse('http://localhost:5005/api/auth/login');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email,
+              'displayName': displayName,
+              'authProvider': authProvider,
+              'gender': gender,
+              'avatarPath': avatarPath,
+              'birthDate': birthDate == null
+                  ? null
+                  : '${birthDate.year.toString().padLeft(4, '0')}-'
+                        '${birthDate.month.toString().padLeft(2, '0')}-'
+                        '${birthDate.day.toString().padLeft(2, '0')}',
+              'isLegalApproved': isLegalApproved,
+              'isDarkMode':
+                  AppThemeController.themeMode.value == ThemeMode.dark,
+            }),
+          )
+          .timeout(const Duration(seconds: 8));
+
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        return null;
+      }
+
+      final data = jsonDecode(response.body) as Map<String, dynamic>;
+      final userMap =
+          (data['user'] as Map?)?.cast<String, dynamic>() ?? const {};
+      final int? userId = (userMap['id'] ?? userMap['Id']) as int?;
+      final bool serverIsDarkMode =
+          (userMap['isDarkMode'] ?? userMap['is_dark_mode'] ?? false) == true;
+
+      final dynamic rawAvatar =
+          userMap['avatarPath'] ??
+          userMap['avatar_path'] ??
+          userMap['authorAvatar'];
+      final String? serverAvatarPath =
+          (rawAvatar is String && rawAvatar.trim().isNotEmpty)
+          ? rawAvatar.trim()
+          : null;
+
+      final dynamic rawName =
+          userMap['displayName'] ?? userMap['display_name'] ?? userMap['name'];
+      final String? serverName =
+          (rawName is String && rawName.trim().isNotEmpty)
+          ? rawName.trim()
+          : null;
+
+      if (userId != null && userId > 0) {
+        await AppThemeController.syncFromLogin(
+          userId: userId,
+          serverIsDarkMode: serverIsDarkMode,
+        );
+
+        if (serverAvatarPath != null || serverName != null) {
+          UserSession.updateProfile(
+            name: serverName ?? 'Kullanıcı',
+            selectedAvatarPath: serverAvatarPath,
+          );
+        }
+
+        return userId;
+      }
+    } catch (e) {
+      debugPrint('AUTH THEME SYNC ERROR: $e');
+    }
+    return null;
   }
 
   void _openGoogleSlideScreen() {
@@ -1174,6 +1271,67 @@ class GoogleAccountSelectScreen extends StatelessWidget {
       name: name,
       selectedAvatarPath: null,
     );
+
+    bool syncedFromServer = false;
+
+    try {
+      final uri = Uri.parse('http://localhost:5005/api/auth/login');
+      final response = await http
+          .post(
+            uri,
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'email': email,
+              'displayName': name,
+              'authProvider': 'google',
+            }),
+          )
+          .timeout(const Duration(seconds: 6));
+
+      if (response.statusCode >= 200 && response.statusCode < 300) {
+        final data = jsonDecode(response.body) as Map<String, dynamic>;
+        final userMap =
+            (data['user'] as Map?)?.cast<String, dynamic>() ?? const {};
+        final int? serverUserId = (userMap['id'] ?? userMap['Id']) as int?;
+        final bool serverIsDarkMode =
+            (userMap['isDarkMode'] ?? userMap['is_dark_mode'] ?? false) == true;
+        final dynamic rawAvatar =
+            userMap['avatarPath'] ??
+            userMap['avatar_path'] ??
+            userMap['authorAvatar'];
+        final String? serverAvatarPath =
+            (rawAvatar is String && rawAvatar.trim().isNotEmpty)
+            ? rawAvatar.trim()
+            : null;
+        final dynamic rawName =
+            userMap['displayName'] ??
+            userMap['display_name'] ??
+            userMap['name'];
+        final String? serverName =
+            (rawName is String && rawName.trim().isNotEmpty)
+            ? rawName.trim()
+            : null;
+
+        if (serverUserId != null && serverUserId > 0) {
+          await AppThemeController.syncFromLogin(
+            userId: serverUserId,
+            serverIsDarkMode: serverIsDarkMode,
+          );
+          await UserSession.setSession(
+            id: serverUserId,
+            name: serverName ?? name,
+            selectedAvatarPath: serverAvatarPath,
+          );
+          syncedFromServer = true;
+        }
+      }
+    } catch (_) {
+      // Çevrimdışı/API erişimsiz durumda yerel session ile devam et.
+    }
+
+    if (!syncedFromServer) {
+      await AppThemeController.loadSavedTheme(userId: resolvedUserId);
+    }
 
     if (!context.mounted) return;
     Navigator.of(context).pushAndRemoveUntil(
